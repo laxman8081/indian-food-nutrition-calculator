@@ -1,0 +1,6 @@
+{
+  "name": "Indian Food Nutrition",
+  "description": "Indian Food Nutrition Calculator (भारत का पोषण कैलकुलेटर) with IFCT 2017 & INDB nutrients, meal tracking, charts, Hindi/English toggle, and Gemini food vision.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

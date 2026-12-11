@@ -1,0 +1,184 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'FRUITS',
+        'VEGETABLES',
+        'INDIAN_MEALS',
+        'DAIRY',
+        'PULSES_GRAINS',
+        'NUTS_SEEDS',
+        'NON_VEG',
+        'SNACKS_SWEETS',
+        'BEVERAGES',
+        'CUSTOM'
+      ];
+    }
+
+    function isValidMealType(mt) {
+      return mt in ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'];
+    }
+
+    function isValidUnit(unit) {
+      return unit in ['GRAMS', 'KILOGRAMS', 'ML', 'CUPS', 'PIECES'];
+    }
+
+    function isValidConfidence(conf) {
+      return conf in ['VERIFIED', 'ESTIMATED', 'CUSTOM'];
+    }
+
+    function isValidFoodState(st) {
+      return st in ['RAW', 'COOKED', 'PREPARED'];
+    }
+
+    function isOptionalNonNegativeNumber(data, field, maxVal) {
+      return !(field in data) || data[field] == null || (data[field] is number && data[field] >= 0 && data[field] <= maxVal);
+    }
+
+    function isValidMealLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.foodId is string && data.foodId.size() >= 1 && data.foodId.size() <= 100 &&
+        data.foodName is string && data.foodName.size() >= 1 && data.foodName.size() <= 120 &&
+        data.foodNameHindi is string && data.foodNameHindi.size() <= 120 &&
+        data.category is string && isValidCategory(data.category) &&
+        data.mealType is string && isValidMealType(data.mealType) &&
+        data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.unit is string && isValidUnit(data.unit) &&
+        data.quantityValue is number && data.quantityValue > 0 && data.quantityValue <= 100000 &&
+        data.gramsEquivalent is number && data.gramsEquivalent > 0 && data.gramsEquivalent <= 100000 &&
+        data.calories is number && data.calories >= 0 && data.calories <= 50000 &&
+        data.proteinG is number && data.proteinG >= 0 && data.proteinG <= 5000 &&
+        data.carbsG is number && data.carbsG >= 0 && data.carbsG <= 5000 &&
+        data.fatG is number && data.fatG >= 0 && data.fatG <= 5000 &&
+        data.fiberG is number && data.fiberG >= 0 && data.fiberG <= 2000 &&
+        data.sugarG is number && data.sugarG >= 0 && data.sugarG <= 5000 &&
+        isOptionalNonNegativeNumber(data, 'calciumMg', 50000) &&
+        isOptionalNonNegativeNumber(data, 'ironMg', 5000) &&
+        isOptionalNonNegativeNumber(data, 'potassiumMg', 100000) &&
+        isOptionalNonNegativeNumber(data, 'sodiumMg', 100000) &&
+        data.source is string && data.source.size() >= 1 && data.source.size() <= 80 &&
+        data.confidence is string && isValidConfidence(data.confidence);
+    }
+
+    function isValidCustomFood(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.hindiName is string && data.hindiName.size() <= 100 &&
+        data.category is string && isValidCategory(data.category) &&
+        data.foodState is string && isValidFoodState(data.foodState) &&
+        data.servingLabel is string && data.servingLabel.size() >= 1 && data.servingLabel.size() <= 60 &&
+        data.servingGrams is number && data.servingGrams >= 1 && data.servingGrams <= 5000 &&
+        data.caloriesPer100g is number && data.caloriesPer100g >= 0 && data.caloriesPer100g <= 1000 &&
+        data.proteinPer100g is number && data.proteinPer100g >= 0 && data.proteinPer100g <= 100 &&
+        data.carbsPer100g is number && data.carbsPer100g >= 0 && data.carbsPer100g <= 100 &&
+        data.fatPer100g is number && data.fatPer100g >= 0 && data.fatPer100g <= 100 &&
+        data.fiberPer100g is number && data.fiberPer100g >= 0 && data.fiberPer100g <= 100 &&
+        data.sugarPer100g is number && data.sugarPer100g >= 0 && data.sugarPer100g <= 100 &&
+        isOptionalNonNegativeNumber(data, 'calciumMg', 5000) &&
+        isOptionalNonNegativeNumber(data, 'ironMg', 500) &&
+        isOptionalNonNegativeNumber(data, 'potassiumMg', 10000) &&
+        isOptionalNonNegativeNumber(data, 'sodiumMg', 10000) &&
+        data.source is string && data.source.size() >= 1 && data.source.size() <= 80;
+    }
+
+    match /users/{userId}/mealLogs/{logId} {
+      allow get: if isOwner(userId) && isValidId(logId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(logId) &&
+        incoming().keys().hasAll([
+          'userId', 'foodId', 'foodName', 'foodNameHindi', 'category', 'mealType',
+          'dateKey', 'unit', 'quantityValue', 'gramsEquivalent', 'calories',
+          'proteinG', 'carbsG', 'fatG', 'fiberG', 'sugarG', 'source', 'confidence',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'foodId', 'foodName', 'foodNameHindi', 'category', 'mealType',
+          'dateKey', 'unit', 'quantityValue', 'gramsEquivalent', 'calories',
+          'proteinG', 'carbsG', 'fatG', 'fiberG', 'sugarG', 'calciumMg', 'ironMg',
+          'potassiumMg', 'sodiumMg', 'source', 'confidence', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        isValidMealLog(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(logId) &&
+        isValidMealLog(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'mealType', 'unit', 'quantityValue', 'gramsEquivalent', 'calories',
+          'proteinG', 'carbsG', 'fatG', 'fiberG', 'sugarG', 'calciumMg', 'ironMg',
+          'potassiumMg', 'sodiumMg', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(logId);
+    }
+
+    match /users/{userId}/customFoods/{foodId} {
+      allow get: if isOwner(userId) && isValidId(foodId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(foodId) &&
+        incoming().keys().hasAll([
+          'userId', 'name', 'hindiName', 'category', 'foodState', 'servingLabel',
+          'servingGrams', 'caloriesPer100g', 'proteinPer100g', 'carbsPer100g',
+          'fatPer100g', 'fiberPer100g', 'sugarPer100g', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'name', 'hindiName', 'category', 'foodState', 'servingLabel',
+          'servingGrams', 'caloriesPer100g', 'proteinPer100g', 'carbsPer100g',
+          'fatPer100g', 'fiberPer100g', 'sugarPer100g', 'calciumMg', 'ironMg',
+          'potassiumMg', 'sodiumMg', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        isValidCustomFood(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(foodId) &&
+        isValidCustomFood(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'hindiName', 'category', 'foodState', 'servingLabel',
+          'servingGrams', 'caloriesPer100g', 'proteinPer100g', 'carbsPer100g',
+          'fatPer100g', 'fiberPer100g', 'sugarPer100g', 'calciumMg', 'ironMg',
+          'potassiumMg', 'sodiumMg', 'source', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(foodId);
+    }
+  }
+}
